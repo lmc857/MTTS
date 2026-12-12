@@ -1,0 +1,21 @@
+# 运行时数据（模型、日志、进程文件）
+cache/
+hf/
+logs/
+run/
+models/
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 虚拟环境与缓存
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 生成的音频
+samples/*.wav
+*.mp3
+!samples/*.mp3

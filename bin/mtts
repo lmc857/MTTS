@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# 开发/便携模式：用仓库自带的 .venv 和 hf/ 模型目录，不改动用户目录
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export MTTS_HOME="$ROOT"
+exec "$ROOT/.venv/bin/python" -m mtts "$@"

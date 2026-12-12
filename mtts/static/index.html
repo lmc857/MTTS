@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MTTS · 本地中英文语音合成</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #262b36; --text: #e8ecf3;
+    --muted: #8b93a5; --accent: #5b8cff; --ok: #38c172; --warn: #f0a500;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font: 14px/1.6 -apple-system, "PingFang SC", "Segoe UI", sans-serif;
+    background: radial-gradient(1200px 600px at 20% -10%, #1b2233 0%, var(--bg) 55%);
+    color: var(--text); min-height: 100vh; display: flex; justify-content: center;
+    padding: 40px 20px;
+  }
+  .wrap { width: 100%; max-width: 760px; }
+  header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: .3px; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #23314f; color: #9fbaff; }
+  .sub { color: var(--muted); margin: 0 0 22px; font-size: 13px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  textarea {
+    width: 100%; min-height: 130px; resize: vertical; background: #0d1016;
+    color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px; font: inherit; outline: none;
+  }
+  textarea:focus { border-color: var(--accent); }
+  .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+  label { color: var(--muted); font-size: 12px; display: block; margin-bottom: 5px; }
+  select, input[type=number] {
+    background: #0d1016; color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 9px; font: inherit; min-width: 130px;
+  }
+  .grow { flex: 1; }
+  button {
+    background: var(--accent); color: #fff; border: 0; border-radius: 9px;
+    padding: 10px 20px; font: inherit; font-weight: 600; cursor: pointer;
+  }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); font-weight: 500; }
+  .status { font-size: 12px; color: var(--muted); margin-top: 12px; min-height: 18px; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); margin-right: 6px; }
+  .dot.ok { background: var(--ok); } .dot.loading { background: var(--warn); }
+  audio { width: 100%; margin-top: 14px; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .chip { font-size: 12px; color: var(--muted); border: 1px dashed var(--line); padding: 4px 9px; border-radius: 999px; cursor: pointer; }
+  .chip:hover { color: var(--text); border-color: var(--accent); }
+  code { background: #0d1016; padding: 1px 6px; border-radius: 5px; font-size: 12px; color: #9fbaff; }
+  footer { margin-top: 18px; color: var(--muted); font-size: 12px; line-height: 1.9; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>MTTS</h1>
+    <span class="badge">Kokoro-82M · 本地</span>
+  </header>
+  <p class="sub">中文 / 英文 语音合成，接口 <code>POST /v1/audio/speech</code>（OpenAI 兼容）</p>
+
+  <div class="card">
+    <textarea id="text" placeholder="输入要合成的文字，中英文皆可…"></textarea>
+    <div class="chips">
+      <span class="chip" data-t="你好，我是本地部署的语音合成服务，可以帮你把文字变成声音。">中文示例</span>
+      <span class="chip" data-t="Hello! This text-to-speech service runs entirely on your own machine.">English sample</span>
+      <span class="chip" data-t="今天的会议改到下午三点，记得带上你的笔记本电脑。">中文长句</span>
+    </div>
+
+    <div class="row">
+      <div><label>音色</label><select id="voice"></select></div>
+      <div><label>语速</label><input id="speed" type="number" min="0.5" max="2" step="0.05" value="1" style="width:90px"></div>
+      <div><label>格式</label>
+        <select id="format">
+          <option value="mp3">mp3</option><option value="wav">wav</option>
+          <option value="opus">opus</option><option value="aac">aac</option>
+        </select>
+      </div>
+      <div class="grow"></div>
+      <button id="go">合成语音</button>
+    </div>
+    <div class="status" id="status"><span class="dot"></span>正在连接服务…</div>
+    <audio id="player" controls hidden></audio>
+  </div>
+
+  <footer>
+    自动语言识别：中文文本自动使用中文音色（<code>zf_xiaoxiao</code> 等），英文使用 <code>af_heart</code>。<br />
+    <code>GET /health</code> · <code>GET /v1/voices</code> · <code>GET /v1/models</code> · <code>POST /tts</code>
+  </footer>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const statusEl = $('#status'), dot = () => statusEl.querySelector('.dot');
+
+const SAMPLES = {
+  zh: '你好，我是本地部署的语音合成服务，可以帮你把文字变成声音。',
+  en: 'Hello! This text-to-speech service runs entirely on your own machine.'
+};
+let voices = [];
+
+const hasCJK = s => /[\u3400-\u4dbf\u4e00-\u9fff\u3040-\u30ff]/.test(s);
+
+async function loadVoices() {
+  const r = await fetch('/v1/voices');
+  const j = await r.json();
+  voices = j.data || [];
+  const sel = $('#voice');
+  sel.innerHTML = '';
+  const groups = {};
+  for (const v of voices) (groups[v.language] ||= []).push(v);
+  const order = ['zh-CN', 'en-US', 'en-GB', 'ja-JP'];
+  const langs = Object.keys(groups).sort((a, b) => {
+    const ia = order.indexOf(a), ib = order.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+  });
+  for (const lang of langs) {
+    const og = document.createElement('optgroup');
+    og.label = lang;
+    for (const v of groups[lang]) {
+      const o = document.createElement('option');
+      o.value = v.id;
+      o.textContent = `${v.id} · ${v.gender === 'female' ? '女' : '男'}`;
+      og.appendChild(o);
+    }
+    sel.appendChild(og);
+  }
+  pickVoiceFor($('#text').value.trim() || SAMPLES.zh);
+}
+
+function pickVoiceFor(text) {
+  const want = hasCJK(text) ? 'zh-CN' : 'en-US';
+  const zh = voices.find(v => v.language === 'zh-CN');
+  const en = voices.find(v => v.language === 'en-US');
+  const target = want === 'zh-CN' ? (zh || en) : (en || zh);
+  if (target && !$('#voice').dataset.touched) $('#voice').value = target.id;
+}
+
+async function health() {
+  try {
+    const r = await fetch('/health');
+    const j = await r.json();
+    if (j.ready) {
+      statusEl.innerHTML = '<span class="dot ok"></span>服务就绪 · 设备 ' + j.device +
+        ' · 采样率 ' + j.sample_rate + ' Hz';
+      $('#go').disabled = false;
+    } else {
+      statusEl.innerHTML = '<span class="dot loading"></span>模型加载中，请稍候…';
+      $('#go').disabled = true;
+      setTimeout(health, 2000);
+    }
+  } catch (e) {
+    statusEl.innerHTML = '<span class="dot"></span>无法连接服务（确认 MTTS 已启动）';
+    $('#go').disabled = true;
+  }
+}
+
+async function speak() {
+  const text = $('#text').value.trim();
+  if (!text) { $('#text').focus(); return; }
+  $('#go').disabled = true;
+  statusEl.innerHTML = '<span class="dot loading"></span>合成中…';
+  const t0 = performance.now();
+  try {
+    const r = await fetch('/v1/audio/speech', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        input: text,
+        voice: $('#voice').value || null,
+        speed: parseFloat($('#speed').value) || 1,
+        response_format: $('#format').value
+      })
+    });
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({ error: { message: r.statusText } }));
+      throw new Error(j.error?.message || r.statusText);
+    }
+    const blob = await r.blob();
+    const ms = Math.round(performance.now() - t0);
+    const secs = r.headers.get('X-Duration-Seconds');
+    const cached = r.headers.get('X-Cached') === '1';
+    const p = $('#player');
+    p.src = URL.createObjectURL(blob);
+    p.hidden = false;
+    p.play().catch(() => {});
+    statusEl.innerHTML = '<span class="dot ok"></span>完成 · ' + ms + ' ms' +
+      (secs ? ' · 音频 ' + secs + ' s' : '') + (cached ? ' · 命中缓存' : '');
+  } catch (e) {
+    statusEl.innerHTML = '<span class="dot"></span>失败：' + e.message;
+  } finally {
+    $('#go').disabled = false;
+  }
+}
+
+$('#go').addEventListener('click', speak);
+$('#text').addEventListener('input', e => pickVoiceFor(e.target.value));
+$('#voice').addEventListener('change', e => e.target.dataset.touched = '1');
+document.querySelectorAll('.chip').forEach(c =>
+  c.addEventListener('click', () => {
+    $('#text').value = c.dataset.t;
+    delete $('#voice').dataset.touched;
+    pickVoiceFor(c.dataset.t);
+  }));
+$('#text').value = SAMPLES.zh;
+
+loadVoices().catch(e => console.error(e)).finally(health);
+</script>
+</body>
+</html>

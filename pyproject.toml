@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mtts"
+version = "2.0.0"
+description = "跨平台本地中英文 TTS 服务（Kokoro-82M），OpenAI 兼容接口"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "MTTS" }]
+keywords = ["tts", "text-to-speech", "kokoro", "chinese", "english", "openai"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Topic :: Multimedia :: Sound/Audio :: Speech",
+]
+
+# 运行时依赖（torch 由安装脚本决定版本，这里给下限，避免 Windows 上拉错索引）
+dependencies = [
+  "torch>=2.2",
+  "torchaudio>=2.2",
+  "kokoro>=0.9.4",
+  "misaki[en,zh]>=0.9.4",
+  "spacy>=3.8,<3.9",
+  "soundfile>=0.12",
+  "numpy>=1.24",
+  "fastapi>=0.110",
+  "uvicorn>=0.27",
+  "lameenc>=1.7",
+]
+
+[project.optional-dependencies]
+# uvicorn 的标准附件（Windows 上不会装 uvloop，自动跳过）
+server = ["uvicorn[standard]>=0.27"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+mtts = "mtts.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["mtts"]
